@@ -14,34 +14,33 @@ We need to detect cloud network intrusions and classify rare attack families fro
 | Label set (NSL-KDD, 5-class) | `Normal`, `DoS`, `Probe`, `Privilege`, `Access` |
 
 ## 3. Method
-- **Preprocessing & Evolutionary Feature Selection:** One-hot encode categorical attributes + z-score standardize continuous features strictly on the training split, then select a compact discriminative subset using wrapper-based Binary PSO and/or Genetic Algorithm (`F = (1 - F1_macro) + lambda * |x| / D`, Eqs. 1–6).
+- **Preprocessing & Evolutionary Feature Selection:** Signed `log1p` transform on continuous features + z-score standardization + one-hot encoding (top 12 categories/col) fitted strictly on the training split, then wrapper feature selection via Binary PSO / Genetic Algorithm (`F = (1 - F1) + lambda * |x| / D`, Eqs. 1–6).
 - **Generative-AI Fusion Backbone (parallel branches):**
-  - *Feature-Token Transformer:* projects each scalar feature `x_j` into a `d_model=96` token, processes through 2 Transformer encoder layers (`4` heads, `dim_feedforward=256`, GELU, LayerNorm, dropout `0.1`), and mean-pools tokens into `h_T`.
-  - *Variational Autoencoder (VAE):* encoder (`256 -> 128 -> mu, logvar` of dim `32`), reparameterization `z`, and decoder (`128 -> 256 -> D`) producing reconstruction `x_hat` regularized via `beta * (L_recon + L_KL)`.
-  - *Gated Fusion:* `h_f = sigmoid(W_g [h_T, z]) * MLP([h_T, z])` (Eq. 11).
+  - *Feature-Token Transformer:* projects each scalar feature `x_j` into a `d_model=48` token, processes through Transformer encoder layer(s) (`4` heads, `dim_feedforward=96`, GELU, LayerNorm), and applies attention pooling into `h_T`.
+  - *Variational Autoencoder (VAE):* encoder (`384 -> 192 -> mu, logvar` of dim `48`, with LayerNorm), reparameterization `z`, and decoder (`192 -> 384 -> D`) producing reconstruction `x_hat` regularized via `beta * (L_recon + L_KL)`.
+  - *Gated Fusion:* `h_f = sigmoid(W_g [h_T, z]) * MLP([h_T, z]) + W_skip x` (Eq. 11).
 - **Two-Stage Hierarchical Decision Architecture:**
-  - *Stage-1 (Binary Routing):* classifies `Normal` vs `Attack` using Class-Balanced Focal Loss + precision-first threshold `tau_1` (`0.70-0.90`).
-  - *Stage-2 (Conditional Attack Categorization):* trained exclusively on attack samples with SMOTE oversampling + stronger Class-Balanced Focal Loss + OVR per-class thresholds `{tau_c}` (`0.10-0.90`) with deterministic max-probability tie-breaking.
+  - *Stage-1 (Binary Routing):* classifies `Normal` vs `Attack` using Class-Balanced Focal Loss + precision-first threshold `tau_1` (`0.55-0.90`, `min_precision=0.96`).
+  - *Stage-2 (Conditional Attack Categorization):* trained exclusively on attack samples with SMOTE oversampling + Class-Balanced Focal Loss + OVR / coordinate-refined class thresholds `{tau_c}` (`0.10-0.90`) with deterministic max-probability tie-breaking.
 - **Calibration:** Post-hoc Temperature Scaling (`T_1`, `T_2`) fitted on validation logits via L-BFGS minimizing NLL.
 
-## 4. Training recipe
-| Setting | Paper value | Our value (`params.yaml`) | Notes |
+## 4. Training recipe & observed local results (UNSW-NB15)
+| Setting | Paper value | Local CPU value (`params.yaml`) | Notes |
 |---|---|---|---|
-| PSO / GA pop & iters | pop=30, iter=40 | pop=30, iter=40 | Wrapper evaluation on stratified subset (`<=12k` rows) |
-| Transformer | d=96, 2 layers, 4 heads, ffn=256 | d=96, 2 layers, 4 heads, ffn=256 | Matches Table 7 |
-| VAE | 256->128->32, MSE, beta=0.05 | 256->128->32, MSE, beta=0.05 | Matches Table 8 |
-| Optimizer / LR / BS | AdamW, lr=0.002, wd=1e-4, bs=512 | AdamW, lr=0.002, wd=1e-4, bs=512 | Matches Table 6 |
-| Epochs / patience | 25–30 epochs, patience=6 | 25 (S1) / 30 (S2), patience=6 | Early stopping on val macro-F1 (Alg. 1) |
-| Loss | CB-Focal + beta*(L_recon + L_KL) | CB-Focal + 0.05*(L_recon + L_KL) | Gamma 1.5 (S1), 2.5 (S2) |
-| Calibration | L-BFGS Temperature Scaling | L-BFGS Temperature Scaling | Fitted strictly on validation logits |
+| GA pop & iters | pop=30, iter=40 | pop=20, iter=20 (`lambda=0.005`) | Selected `41/72` features (cost `0.3673`) |
+| Transformer | d=96, 2 layers, 4 heads, ffn=256 | d=48, 1 layer, 4 heads, ffn=96 | Attention pooling, CPU-tractable |
+| VAE | 384->192->48 (MSE, beta=0.05) | 384->192->48 (MSE, beta=0.05) | Matches paper page 10 + LayerNorm |
+| Optimizer / LR / BS | AdamW, lr=0.002, wd=1e-4, bs=512 | AdamW + CosineLR, lr=0.003, bs=512 | `max_epoch_samples=45000` |
+| Epochs / patience | 25–30 epochs, patience=6 | 14 (S1) / 20 (S2), patience=6 | Early stopping on `0.5*acc + 0.5*macro_f1` |
+| SMOTE / CB-Focal | Attack-only SMOTE + CB-Focal | `smote_max_per_class=1800`, `gamma=1.0` | Preserves calibration (`ECE=0.0091`) |
+| Calibration | L-BFGS Temperature Scaling | `T1=0.6306`, `T2=0.8638`, `tau_1=0.5544` | Fitted strictly on validation logits |
 
-## 5. Numbers to reproduce
-| Dataset | Paper Accuracy | Paper Macro-F1 | Paper MCC | Paper Brier |
-|---|---|---|---|---|
-| UNSW-NB15 (10-class) | 0.9404 | 0.9346 | 0.9106 | 0.1355 |
-| NSL-KDD (5-class) | 0.7774 | 0.6035 | 0.6683 | 0.3986 |
+## 5. Observed evaluation (52,603 held-out UNSW-NB15 test flows)
+| Model | Accuracy | Macro-F1 | AUC-ROC | Brier | ECE | Stage-1 Prec / Rec |
+|---|---|---|---|---|---|---|
+| Random Forest baseline | 0.8253 | 0.5903 | 0.9544 | 0.2252 | 0.0135 | 0.9673 / 0.9715 |
+| Two-Stage GenAI Fusion (`@champion`) | 0.8067 | 0.5607 | 0.9652 | 0.2433 | 0.0091 | 0.9621 / 0.9525 |
 
 ## 6. Assumptions & deployment adaptations
-- Pure NumPy inference in `src/predictor.py` (`eval` mode uses deterministic VAE latent mean `mu` + identical Transformer/GatedFusion/Calibration math), eliminating PyTorch from the Docker serving image so it fits Render's free 512 MB RAM tier.
-- Stage-2 SMOTE oversampling caps minority upsampling (`smote_max_per_class: 12000`) for tractable CPU training while preserving realistic imbalanced validation and test sets.
-- Evolutionary wrapper uses a fast `DecisionTreeClassifier` on a stratified training/validation subset with bitmask memoization for deterministic, leak-free selection.
+- Pure NumPy inference in `src/predictor.py` (`eval` mode uses deterministic VAE latent mean `mu` + identical Transformer/GatedFusion/Calibration math), eliminating PyTorch from the Docker serving image (`~1.68 MB` weights, `~1.45 ms/sample`) so it fits Render's free 512 MB RAM tier.
+- Signed `log1p` transform precedes z-score standardization so heavy-tailed network traffic rates/byte counts (`0` to `6e9`) remain well-conditioned for the VAE and Transformer.

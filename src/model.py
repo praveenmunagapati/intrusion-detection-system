@@ -116,7 +116,9 @@ class TabularVAE(nn.Module):
     ):
         super().__init__()
         self.enc1 = nn.Linear(num_features, hidden_1)
+        self.enc1_norm = nn.LayerNorm(hidden_1)
         self.enc2 = nn.Linear(hidden_1, hidden_2)
+        self.enc2_norm = nn.LayerNorm(hidden_2)
         self.drop = nn.Dropout(dropout)
         self.act = nn.GELU(approximate="tanh")
         self.fc_mu = nn.Linear(hidden_2, latent_dim)
@@ -127,8 +129,8 @@ class TabularVAE(nn.Module):
         self.dec_out = nn.Linear(hidden_1, num_features)
 
     def encode(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        h = self.drop(self.act(self.enc1(x)))
-        h = self.drop(self.act(self.enc2(h)))
+        h = self.drop(self.act(self.enc1_norm(self.enc1(x))))
+        h = self.drop(self.act(self.enc2_norm(self.enc2(h))))
         mu = self.fc_mu(h)
         logvar = torch.clamp(self.fc_logvar(h), min=-10.0, max=10.0)
         return mu, logvar
@@ -159,6 +161,7 @@ class GatedFusion(nn.Module):
         super().__init__()
         self.gate = nn.Linear(in_dim, fusion_dim)
         self.fc1 = nn.Linear(in_dim, fusion_dim)
+        self.f_norm = nn.LayerNorm(fusion_dim)
         self.act = nn.GELU(approximate="tanh")
         self.drop = nn.Dropout(dropout)
         self.fc2 = nn.Linear(fusion_dim, fusion_dim)
@@ -167,7 +170,7 @@ class GatedFusion(nn.Module):
     def forward(self, h_t: torch.Tensor, z: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         cat = torch.cat([h_t, z], dim=-1)
         g = torch.sigmoid(self.gate(cat))
-        f = self.fc2(self.drop(self.act(self.fc1(cat))))
+        f = self.fc2(self.drop(self.act(self.f_norm(self.fc1(cat)))))
         return g * f + self.input_skip(x)
 
 
@@ -403,14 +406,20 @@ def export_numpy_weights(model: GenAIFusionClassifier, prefix: str) -> dict[str,
         f"{prefix}pool_b": sd["transformer.pool.bias"],
         f"{prefix}vae_e1_w": sd["vae.enc1.weight"],
         f"{prefix}vae_e1_b": sd["vae.enc1.bias"],
+        f"{prefix}vae_e1_nw": sd["vae.enc1_norm.weight"],
+        f"{prefix}vae_e1_nb": sd["vae.enc1_norm.bias"],
         f"{prefix}vae_e2_w": sd["vae.enc2.weight"],
         f"{prefix}vae_e2_b": sd["vae.enc2.bias"],
+        f"{prefix}vae_e2_nw": sd["vae.enc2_norm.weight"],
+        f"{prefix}vae_e2_nb": sd["vae.enc2_norm.bias"],
         f"{prefix}vae_mu_w": sd["vae.fc_mu.weight"],
         f"{prefix}vae_mu_b": sd["vae.fc_mu.bias"],
         f"{prefix}gate_w": sd["fusion.gate.weight"],
         f"{prefix}gate_b": sd["fusion.gate.bias"],
         f"{prefix}f1_w": sd["fusion.fc1.weight"],
         f"{prefix}f1_b": sd["fusion.fc1.bias"],
+        f"{prefix}f_nw": sd["fusion.f_norm.weight"],
+        f"{prefix}f_nb": sd["fusion.f_norm.bias"],
         f"{prefix}f2_w": sd["fusion.fc2.weight"],
         f"{prefix}f2_b": sd["fusion.fc2.bias"],
         f"{prefix}skip_w": sd["fusion.input_skip.weight"],

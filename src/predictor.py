@@ -80,14 +80,18 @@ class Predictor:
         h_t = (attn_pool * tok).sum(axis=1)
 
         # VAE deterministic latent representation (mu)
-        h = _gelu_tanh(x_sel @ w[f"{prefix}vae_e1_w"].T + w[f"{prefix}vae_e1_b"])
-        h = _gelu_tanh(h @ w[f"{prefix}vae_e2_w"].T + w[f"{prefix}vae_e2_b"])
+        h = _gelu_tanh(_layer_norm(x_sel @ w[f"{prefix}vae_e1_w"].T + w[f"{prefix}vae_e1_b"],
+                                   w[f"{prefix}vae_e1_nw"], w[f"{prefix}vae_e1_nb"]))
+        h = _gelu_tanh(_layer_norm(h @ w[f"{prefix}vae_e2_w"].T + w[f"{prefix}vae_e2_b"],
+                                   w[f"{prefix}vae_e2_nw"], w[f"{prefix}vae_e2_nb"]))
         z = h @ w[f"{prefix}vae_mu_w"].T + w[f"{prefix}vae_mu_b"]
 
         # Sigmoid Gated Fusion + residual tabular skip (Eq. 11)
         cat = np.concatenate([h_t, z], axis=-1)
         g = _sigmoid(cat @ w[f"{prefix}gate_w"].T + w[f"{prefix}gate_b"])
-        f = _gelu_tanh(cat @ w[f"{prefix}f1_w"].T + w[f"{prefix}f1_b"]) @ w[f"{prefix}f2_w"].T + w[f"{prefix}f2_b"]
+        f_h = _gelu_tanh(_layer_norm(cat @ w[f"{prefix}f1_w"].T + w[f"{prefix}f1_b"],
+                                     w[f"{prefix}f_nw"], w[f"{prefix}f_nb"]))
+        f = f_h @ w[f"{prefix}f2_w"].T + w[f"{prefix}f2_b"]
         h_f = g * f + (x_sel @ w[f"{prefix}skip_w"].T + w[f"{prefix}skip_b"])
         return h_f @ w[f"{prefix}cls_w"].T + w[f"{prefix}cls_b"]
 

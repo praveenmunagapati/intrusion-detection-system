@@ -17,7 +17,7 @@ feature_selection:
   c2: 1.5                   # PSO social coefficient (Table 5)
   crossover_rate: 0.8       # GA one-point crossover rate (Table 5)
   mutation_rate: 0.02       # GA bit-flip mutation rate (Table 5)
-  eval_sample_limit: 10000  # stratified train subset cap for fast wrapper fitness evaluation
+  eval_sample_limit: 12000  # stratified train subset cap for fast wrapper fitness evaluation
 
 model:
   # Feature-Token Transformer (attention pooling over feature tokens)
@@ -32,17 +32,17 @@ model:
   vae_hidden_2: 192
   beta_kl_recon: 0.05       # Eq. 17 generative regularization strength (Table 8)
   # Gated Fusion
-  fusion_dim: 128
+  fusion_dim: 192
   fusion_dropout: 0.15
 
 train:
   batch_size: 512           # Table 6
   lr: 0.003                 # AdamW with CosineAnnealingLR
   weight_decay: 0.0001      # Table 6 (1e-4)
-  epochs_stage1: 12
-  epochs_stage2: 16
-  patience: 5
-  max_epoch_samples: 36000  # proportional stratified per-epoch cap for CPU training
+  epochs_stage1: 14
+  epochs_stage2: 20
+  patience: 6
+  max_epoch_samples: 45000  # proportional stratified per-epoch cap for CPU training
   focal_gamma_stage1: 1.0
   focal_gamma_stage2: 1.0
   cb_beta: 0.99             # mild effective-number balance after SMOTE
@@ -52,9 +52,9 @@ train:
 
 calibration:
   temperature_scaling: true
-  stage1_threshold_min: 0.60    # Precision-first Stage-1 routing sweep
+  stage1_threshold_min: 0.55    # Precision-first Stage-1 routing sweep
   stage1_threshold_max: 0.90
-  stage1_min_precision: 0.97
+  stage1_min_precision: 0.96
   stage2_threshold_min: 0.10    # Table 9
   stage2_threshold_max: 0.90    # Table 9
 

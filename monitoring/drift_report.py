@@ -12,8 +12,10 @@ from src.predictor import Predictor
 COLS = ["attack_probability", "confidence", "sbytes", "rate", "smean", "prediction"]
 
 
-def reference_frame(model_dir: str = "models") -> pd.DataFrame:
+def reference_frame(model_dir: str = "models", max_rows: int = 5000) -> pd.DataFrame:
     test = pd.read_csv("data/prepared/test.csv")
+    if max_rows > 0 and len(test) > max_rows:
+        test = test.sample(n=max_rows, random_state=42)
     p = Predictor(model_dir)
     out = p.predict_batch(test)
     probs = out["probs"]

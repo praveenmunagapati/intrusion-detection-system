@@ -146,9 +146,10 @@ def _train_stage(
     loss_fn = ClassBalancedFocalLoss(counts, gamma=focal_gamma, cb_beta=cb_beta).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs), eta_min=lr * 0.1)
-    val_eval_cap = 0 if device.type == "cuda" else 6000
+    val_eval_cap = 0 if device.type == "cuda" else 10000
     x_va_eval, y_va_eval = _stratified_subset(x_va, y_va, val_eval_cap, seed + 7)
 
+    best_score = -1.0
     best_f1 = -1.0
     best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
     patience_ctr = 0
@@ -177,6 +178,7 @@ def _train_stage(
         val_pred = np.argmax(val_logits, axis=1)
         val_f1 = float(f1_score(y_va_eval, val_pred, average="macro", zero_division=0))
         val_acc = float((val_pred == y_va_eval).mean())
+        val_score = 0.5 * val_acc + 0.5 * val_f1
         avg_loss = total_loss / max(1, seen)
         mlflow.log_metrics(
             {f"{stage_name}_loss": avg_loss, f"{stage_name}_val_macro_f1": val_f1, f"{stage_name}_val_acc": val_acc},
@@ -188,7 +190,8 @@ def _train_stage(
             flush=True,
         )
 
-        if val_f1 > best_f1:
+        if val_score > best_score:
+            best_score = val_score
             best_f1 = val_f1
             best_epoch = epoch + 1
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}

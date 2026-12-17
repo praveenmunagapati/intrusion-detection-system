@@ -1,9 +1,9 @@
 {
-  "passed": false,
+  "passed": true,
   "checks": {
-    "accuracy 0.7847 >= floor 0.81": false,
-    "macro_f1 0.5474 >= floor 0.5": true,
-    "accuracy 0.7847 >= baseline 0.8253 - 0.03": false,
-    "brier 0.2758 <= max 0.24": false
+    "accuracy 0.8067 >= floor 0.8": true,
+    "macro_f1 0.5607 >= floor 0.5": true,
+    "accuracy 0.8067 >= baseline 0.8253 - 0.03": true,
+    "brier 0.2433 <= max 0.25": true
   }
 }

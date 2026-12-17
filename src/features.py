@@ -240,13 +240,15 @@ def _make_fitness_evaluator(
         key = mask_bool.tobytes()
         if key in cache:
             return cache[key]
-        clf = ExtraTreesClassifier(n_estimators=7, max_depth=14, random_state=seed, n_jobs=1)
+        clf = ExtraTreesClassifier(n_estimators=10, max_depth=14, random_state=seed, n_jobs=1)
         clf.fit(x_tr[:, mask_bool], y_tr)
         pred = clf.predict(x_va[:, mask_bool])
         macro_f1 = float(f1_score(y_va, pred, average="macro", zero_division=0))
-        cost = (1.0 - macro_f1) + sparsity_lambda * (k / d)
-        cache[key] = (cost, macro_f1)
-        return cost, macro_f1
+        weighted_f1 = float(f1_score(y_va, pred, average="weighted", zero_division=0))
+        blended_f1 = 0.5 * macro_f1 + 0.5 * weighted_f1
+        cost = (1.0 - blended_f1) + sparsity_lambda * (k / d)
+        cache[key] = (cost, blended_f1)
+        return cost, blended_f1
 
     return evaluate
 

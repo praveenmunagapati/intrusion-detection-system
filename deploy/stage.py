@@ -19,7 +19,7 @@ def stage(dest: Path, alias: str = "champion") -> Path:
         shutil.rmtree(dest)
     (dest / "src").mkdir(parents=True)
     local = Path(mlflow.artifacts.download_artifacts(f"models:/{MODEL_NAME}@{alias}"))
-    shutil.copytree(local / "artifacts" / "models", dest / "models")
+    shutil.copytree(local / "artifacts" / "models", dest / "models", ignore=shutil.ignore_patterns("*.pt"))
     for f in SERVE_SRC:
         shutil.copy(Path("src") / f, dest / "src" / f)
     shutil.copytree("app", dest / "app", ignore=shutil.ignore_patterns("__pycache__"))
