@@ -1,0 +1,66 @@
+# All tunable settings live here. DVC tracks this file, so changing a value
+# and running `dvc repro` re-runs only the stages that depend on it.
+
+data:
+  source: unsw_nb15         # sample | unsw_nb15 | nsl_kdd
+  test_size: 0.30           # Table 6: 70-30 train-test split
+  val_size: 0.20            # Table 6: 20% of training split for validation & calibration
+  seed: 42
+
+feature_selection:
+  method: ga                # ga | pso | pso_ga | none (Tables 2 & 5)
+  pop_size: 20
+  n_iter: 20
+  sparsity_lambda: 0.005    # Eq. 6 sparsity regularization coefficient
+  w: 0.7                    # PSO inertia weight (Table 5)
+  c1: 1.5                   # PSO cognitive coefficient (Table 5)
+  c2: 1.5                   # PSO social coefficient (Table 5)
+  crossover_rate: 0.8       # GA one-point crossover rate (Table 5)
+  mutation_rate: 0.02       # GA bit-flip mutation rate (Table 5)
+  eval_sample_limit: 10000  # stratified train subset cap for fast wrapper fitness evaluation
+
+model:
+  # Feature-Token Transformer (attention pooling over feature tokens)
+  d_model: 48
+  n_layers: 1
+  n_heads: 4
+  dim_feedforward: 96
+  transformer_dropout: 0.1
+  # Variational Autoencoder (paper page 10: 384 -> 192 -> 48)
+  latent_dim: 48
+  vae_hidden_1: 384
+  vae_hidden_2: 192
+  beta_kl_recon: 0.05       # Eq. 17 generative regularization strength (Table 8)
+  # Gated Fusion
+  fusion_dim: 128
+  fusion_dropout: 0.15
+
+train:
+  batch_size: 512           # Table 6
+  lr: 0.003                 # AdamW with CosineAnnealingLR
+  weight_decay: 0.0001      # Table 6 (1e-4)
+  epochs_stage1: 12
+  epochs_stage2: 16
+  patience: 5
+  max_epoch_samples: 36000  # proportional stratified per-epoch cap for CPU training
+  focal_gamma_stage1: 1.0
+  focal_gamma_stage2: 1.0
+  cb_beta: 0.99             # mild effective-number balance after SMOTE
+  use_smote_stage2: true    # Stage-2 attack-only SMOTE oversampling (pages 11, 17)
+  smote_max_per_class: 1800
+  seed: 42
+
+calibration:
+  temperature_scaling: true
+  stage1_threshold_min: 0.60    # Precision-first Stage-1 routing sweep
+  stage1_threshold_max: 0.90
+  stage1_min_precision: 0.97
+  stage2_threshold_min: 0.10    # Table 9
+  stage2_threshold_max: 0.90    # Table 9
+
+gate:
+  min_accuracy: 0.80
+  min_macro_f1: 0.50
+  max_gap_to_baseline: 0.03
+  max_brier_score: 0.25
+  register: true

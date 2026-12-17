@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-train-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Lint
+        run: ruff check src app monitoring tests deploy scripts
+
+      - name: Unit tests (no model needed)
+        run: pytest -q tests/test_features_model.py
+
+      # CI runs the full pipeline on the synthetic sample dataset so it completes quickly.
+      - name: Pipeline on sample data (prepare -> baseline -> train -> evaluate -> gate)
+        run: |
+          sed -i 's/^  source: [a-z0-9_]*/  source: sample/' params.yaml
+          sed -i 's/^  n_iter: [0-9]*/  n_iter: 8/' params.yaml
+          sed -i 's/^  epochs_stage1: [0-9]*/  epochs_stage1: 12/' params.yaml
+          sed -i 's/^  epochs_stage2: [0-9]*/  epochs_stage2: 14/' params.yaml
+          dvc repro --force
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///mlflow.db
+
+      - name: API tests against the trained model
+        run: pytest -q tests/test_api.py
+
+      - name: Show metrics
+        run: dvc metrics show
+
+      - name: Build the serving image
+        run: docker build -t cloud-ids-fusion:ci .
+
+      - name: Smoke test the container
+        run: |
+          docker run -d -p 7860:7860 --name ids cloud-ids-fusion:ci
+          for i in $(seq 1 30); do curl -sf localhost:7860/health && break; sleep 2; done
+          curl -sf -X POST localhost:7860/predict -H 'Content-Type: application/json' \
+            -d '{"features":{"proto":"tcp","service":"http","state":"FIN","spkts":10,"dpkts":10,"sbytes":1500,"dbytes":4000,"sttl":31,"dttl":29,"smean":110,"dmean":280,"rate":1200}}'
